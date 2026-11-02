@@ -5,7 +5,7 @@ A Vortex extension that removes archive extensions (`.zip`, `.rar`, `.7z`, `.tar
 ## Install
 
 1. Close Vortex.
-2. Double-click `install.bat`. It copies `info.json` and `index.js` to `%APPDATA%\Vortex\plugins\clean-mod-names\`. Run it again after changing the code; it replaces the old files.
+2. Double-click `install.bat`. It copies `info.json` and `index.js` to `%APPDATA%\Vortex\plugins\Clean Mod Names\`. Run it again after changing the code; it replaces the old files and removes the `clean-mod-names` folder older versions used.
 3. Start Vortex. **Clean Mod Names** should appear on the Extensions page, enabled.
 
 To uninstall, remove it from the Extensions page, or delete that folder while Vortex is closed. Names the extension already cleaned stay cleaned.

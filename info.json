@@ -1,5 +1,6 @@
 {
-  "id": "clean-mod-names",
+  "id": "Clean Mod Names",
+  "namespace": "clean-mod-names",
   "name": "Clean Mod Names",
   "author": "Volodymyr Rud",
   "version": "1.0.0",
