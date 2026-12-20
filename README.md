@@ -2,6 +2,8 @@
 
 A Vortex extension that removes archive extensions (`.zip`, `.rar`, `.7z`, `.tar`, `.gz`, `.tgz`, `.bz2`, `.xz`, `.001`) from the display names of newly installed mods, for all games. Mods count as newly installed when they are installed, reinstalled or updated. Other installed mods are left alone. It doesn't depend on any other extension.
 
+When a mod you renamed is updated, it also replaces the old version in your name with the new one. Vortex itself keeps the old name, so `EpicLoot-0.14.13` would stay that way at version 0.16.2.
+
 ## Install
 
 1. Close Vortex.
@@ -18,13 +20,15 @@ It only changes the display name, stored in `customFileName`, the attribute Vort
 |---|---|
 | Name comes from the archive and ends in an extension | Extension removed; the name follows future updates |
 | You renamed the mod | Your name is kept; only a trailing archive extension is removed |
+| You renamed the mod, and it is updated | If your name contains the old file name (with a number in it), that part becomes the new file name. Otherwise the old version number in it becomes the new one. If it contains neither, nothing changes |
 | Collections, and mods still installing | Skipped |
 
 ## What it can't change
 
 - **Mod IDs and staging folders.** Some IDs contain the extension, such as `Foo.zip-123-1-0-1700000000`. See below.
 - **An extension in the middle of a name.** Only the end is cleaned, so `Foo.zip 123 1.0 2026-01-01 abc.zip` becomes `Foo.zip 123 1.0 2026-01-01 abc`. This only affects mods with no `logicalFileName` and an archive named that way.
-- **Names of mods you renamed by hand.** Vortex keeps a manual name across updates, and this extension treats it as yours. A name containing a version, such as `EpicLoot-0.14.13`, keeps showing that version after an update until you rename it.
+- **Names that are already out of date.** A renamed mod is only refreshed if its name matches the version or file name it had just before the update. If the name was older than that, fix it once by hand.
+- **Other numbers.** Game versions, such as `for 1.6.629 and newer`, are kept unless the author's file name changes. If the game version equals the mod's old version, it is replaced too.
 - **Names that arrive after the install.** The extension runs once when the install finishes. If Vortex later fills in a name ending in `.zip`, it stays until that mod is next installed or updated.
 
 ## Is the extension in the mod ID?
@@ -43,7 +47,7 @@ Alternatives, if a clean ID or folder name matters for a particular mod:
 
 ## What was verified
 
-Checked against the Vortex source at tag `v2.9.1`:
+Checked against the Vortex source at tag `v2.9.1`, and rechecked against Vortex 2.11.0 (no changes needed):
 
 | Question | Finding | Source |
 |---|---|---|
@@ -54,7 +58,9 @@ Checked against the Vortex source at tag `v2.9.1`:
 | Do names survive updates? | `customFileName` does, which would freeze old version numbers. The extension handles this. | `mod_management/util/extractors.ts` |
 | Is changing `customFileName` safe for dependencies? | Mostly. Rules also match `logicalFileName`, which isn't changed. A rule that matched only a renamed mod's old `Name.zip` would stop matching. | `mod_management/util/testModReference.ts` |
 
-**Not verified:** it hasn't been run inside Vortex; the logic was only tested against a mocked API.
+The update data (`previous` in attribute extractors) was checked in Vortex 2.12.0.
+
+**Not verified:** refreshing the version in renamed mods hasn't been run inside Vortex; it was tested against a mocked API. Run the tests with `node --test`.
 
 ## Manual test plan
 
@@ -62,7 +68,7 @@ Checked against the Vortex source at tag `v2.9.1`:
 2. **7z:** install a mod from `Bar.7z`. It should display as `Bar`.
 3. **Existing mods:** before installing the extension, note a mod whose name still ends in an extension, or rename one to `Test.zip`. Restart Vortex with the extension installed. That name should not change, and `Foo` and `Bar` should stay clean.
 4. **Updates:** install a mod with a version in its name, such as `Foo-1.0.zip`, after adding the extension, then update it. The name should change to the new version, not stay on the old one.
-5. **Your renames:** rename a mod, restart, and check the name is kept.
+5. **Your renames:** rename a mod, restart, and check the name is kept. Rename one with its version in the name, then update it: the version should change and the rest should stay.
 6. **Other games:** check a mod in a game other than Valheim.
 7. **Deployment:** deploy, and check that dependency rules in the mod list show no new errors.
 

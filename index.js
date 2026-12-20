@@ -11,6 +11,10 @@ const CUSTOM_NAME = 'customFileName';
 // such as "Foo-1.0" would stay on the mod after it is updated to 2.0.
 const AUTO_NAME = 'cleanModNamesAutoName';
 
+// The file name and version a renamed mod had before an update. It only exists between
+// the install and did-install-mod, where it is used to refresh the name and removed.
+const PREVIOUS = 'cleanModNamesPrevious';
+
 const ARCHIVE_EXTENSION = /\.(?:zip|rar|7z|tar|gz|tgz|bz2|xz)$/i;
 // The digit check keeps version-like names intact: "Mod v1.001" is not an archive part.
 const SPLIT_ARCHIVE_PART = /(?<!\d)\.001$/;
@@ -30,6 +34,61 @@ function stripArchiveExtensions(name) {
   return stripped && current !== '' ? current : name;
 }
 
+function escapeRegExp(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+// Replaces a whole occurrence only: "1.1" is not found in "1.1.2", "11.1" or "1.1b".
+function replaceWhole(name, oldText, newText) {
+  const before = /^\d/.test(oldText) ? '(?<!\\d|\\d\\.)' : '(?<![\\p{L}\\d])';
+  const pattern = new RegExp(`${before}${escapeRegExp(oldText)}(?![\\p{L}\\d]|\\.\\d)`, 'giu');
+  return name.replace(pattern, () => newText);
+}
+
+function normalizeVersion(version) {
+  return String(version ?? '').trim().replace(/^v(?=\d)/i, '');
+}
+
+// The ways an author may write one version: 2.0.0, 2.0 and 2, longest first.
+function versionSpellings(version) {
+  const short = version.replace(/(?:\.0+)+$/, '');
+  return [...new Set([version, `${short}.0.0`, `${short}.0`, short])]
+    .sort((lhs, rhs) => rhs.length - lhs.length);
+}
+
+// Brings a name the user set up to date after the mod was updated.
+function refreshName(name, previous, attributes) {
+  // The old file name inside the name is replaced as a whole. This comes first because
+  // file names can also contain a game version, which the mod version says nothing about.
+  const oldFile = stripArchiveExtensions(previous.fileName || '');
+  const newFile = stripArchiveExtensions(attributes.logicalFileName || '');
+  if (/\d/.test(oldFile) && newFile !== '' && oldFile !== newFile) {
+    const updated = replaceWhole(name, oldFile, newFile);
+    if (updated !== name) {
+      return updated;
+    }
+  }
+
+  const oldVersion = normalizeVersion(previous.version);
+  const newVersion = normalizeVersion(attributes.version);
+  if (!/^\d/.test(oldVersion) || !/^\d/.test(newVersion) || oldVersion === newVersion) {
+    return name;
+  }
+  for (const spelling of versionSpellings(oldVersion)) {
+    if (spelling.includes('.')) {
+      const updated = replaceWhole(name, spelling, newVersion);
+      if (updated !== name) {
+        return updated;
+      }
+    } else {
+      // A lone number can mean anything ("Witcher 3"), so it has to be marked as a version.
+      const pattern = new RegExp(`(?<!\\p{L})(v|version )${escapeRegExp(spelling)}(?![\\p{L}\\d]|\\.\\d)`, 'giu');
+      return name.replace(pattern, (match, prefix) => prefix + newVersion);
+    }
+  }
+  return name;
+}
+
 // Returns the attribute changes a mod needs, or undefined if it needs none.
 function planChanges(attributes) {
   const custom = attributes[CUSTOM_NAME];
@@ -37,8 +96,11 @@ function planChanges(attributes) {
   const baseName = attributes.logicalFileName || attributes.fileName || attributes.name;
 
   if (custom && custom !== autoName) {
-    // The name was set by the user or another extension: only remove the extension.
-    const cleaned = stripArchiveExtensions(custom);
+    // The name was set by the user or another extension: remove the extension
+    // and, after an update, replace the old version.
+    const stripped = stripArchiveExtensions(custom);
+    const previous = attributes[PREVIOUS];
+    const cleaned = previous ? refreshName(stripped, previous, attributes) : stripped;
     if (cleaned !== custom) {
       return { [CUSTOM_NAME]: cleaned, [AUTO_NAME]: undefined };
     }
@@ -64,23 +126,35 @@ function changesToActions(gameId, modId, mod) {
   if (mod?.attributes === undefined || mod.state !== 'installed' || mod.type === 'collection') {
     return [];
   }
-  const changes = planChanges(mod.attributes);
-  if (changes === undefined) {
-    return [];
+  const changes = planChanges(mod.attributes) ?? {};
+  if (mod.attributes[PREVIOUS] !== undefined) {
+    changes[PREVIOUS] = undefined;
   }
   return Object.keys(changes).map(key => actions.setModAttribute(gameId, modId, key, changes[key]));
 }
 
 function cleanInstalledMod(api, gameId, modId) {
   const mod = api.getState().persistent.mods?.[gameId]?.[modId];
-  util.batchDispatch(api.store, changesToActions(gameId, modId, mod));
+  const changes = changesToActions(gameId, modId, mod);
+  if (changes.length > 0) {
+    util.batchDispatch(api.store, changes);
+  }
 }
 
 function main(context) {
-  // Carries the record through a mod update, when Vortex builds the new mod's attributes.
+  // Runs when Vortex builds the new mod's attributes during an update. It carries the record
+  // over and, for a name the user set, keeps what is needed to find the old version in it.
   context.registerAttributeExtractor(25, input => {
-    const autoName = input?.previous?.[AUTO_NAME];
-    return Promise.resolve(autoName !== undefined ? { [AUTO_NAME]: autoName } : {});
+    const previous = input?.previous;
+    const autoName = previous?.[AUTO_NAME];
+    const result = {};
+    if (autoName !== undefined) {
+      result[AUTO_NAME] = autoName;
+    }
+    if (previous?.[CUSTOM_NAME] && previous[CUSTOM_NAME] !== autoName) {
+      result[PREVIOUS] = { fileName: previous.logicalFileName, version: previous.version };
+    }
+    return Promise.resolve(result);
   });
 
   context.once(() => {
